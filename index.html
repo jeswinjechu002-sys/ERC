@@ -1,0 +1,549 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+
+<!-- Link to the Web App Manifest -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#007bff">
+
+  <!-- Register the Service Worker -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js')
+          .then(reg => console.log('Service Worker registered!', reg))
+          .catch(err => console.error('Registration failed:', err));
+      });
+    }
+  </script>
+
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:var(--font-sans,system-ui,sans-serif);font-size:14px;color:var(--color-text-primary,#1a1a1a);background:var(--color-background-tertiary,#f5f4f0);min-height:100vh}
+  .app{display:flex;min-height:100vh}
+  .sidebar{width:195px;background:var(--color-background-primary,#fff);border-right:0.5px solid var(--color-border-tertiary,rgba(0,0,0,0.15));padding:1.25rem 0;flex-shrink:0}
+  .sidebar-brand{font-size:15px;font-weight:500;padding:0 1rem 1rem;border-bottom:0.5px solid var(--color-border-tertiary,rgba(0,0,0,0.12));margin-bottom:0.5rem;display:flex;align-items:center;gap:7px}
+  .nav-item{display:flex;align-items:center;gap:8px;padding:9px 1rem;cursor:pointer;font-size:13px;color:var(--color-text-secondary,#666);border-left:2px solid transparent;transition:all .12s}
+  .nav-item:hover{background:var(--color-background-secondary,#f5f5f5);color:var(--color-text-primary,#1a1a1a)}
+  .nav-item.active{color:#185FA5;border-left-color:#185FA5;background:#E6F1FB;font-weight:500}
+  .nav-item i{font-size:16px}
+  .main{flex:1;padding:1.5rem;overflow:auto}
+  .page-title{font-size:20px;font-weight:500;margin-bottom:.2rem}
+  .page-sub{font-size:13px;color:var(--color-text-secondary,#666);margin-bottom:1.25rem}
+  .card{background:var(--color-background-primary,#fff);border:0.5px solid var(--color-border-tertiary,rgba(0,0,0,0.15));border-radius:12px;padding:1.25rem;margin-bottom:1rem}
+  h3{font-size:15px;font-weight:500;margin-bottom:.75rem}
+  .section-label{font-size:11px;font-weight:500;text-transform:uppercase;letter-spacing:.06em;color:var(--color-text-secondary,#666);margin-bottom:8px}
+  .metric-row{display:grid;gap:12px;margin-bottom:12px}
+  .metric-row.cols3{grid-template-columns:repeat(3,1fr)}
+  .metric-row.cols2{grid-template-columns:repeat(2,1fr)}
+  .metric{border-radius:8px;padding:14px}
+  .metric.scrap{background:#FAEEDA}
+  .metric.isnr{background:#E6F1FB}
+  .metric.derived{background:#EAF3DE}
+  .metric.diff-pos{background:#EAF3DE}
+  .metric.diff-neg{background:#FCEBEB}
+  .metric-label{font-size:11px;font-weight:500;margin-bottom:5px}
+  .metric.scrap .metric-label{color:#854F0B}
+  .metric.isnr .metric-label{color:#185FA5}
+  .metric.derived .metric-label,.metric.diff-pos .metric-label{color:#3B6D11}
+  .metric.diff-neg .metric-label{color:#A32D2D}
+  .metric-value{font-size:21px;font-weight:500}
+  .metric.scrap .metric-value{color:#633806}
+  .metric.isnr .metric-value{color:#0C447C}
+  .metric.derived .metric-value,.metric.diff-pos .metric-value{color:#27500A}
+  .metric.diff-neg .metric-value{color:#791F1F}
+  .metric-sub{font-size:11px;margin-top:3px}
+  .metric.scrap .metric-sub{color:#854F0B}
+  .metric.isnr .metric-sub{color:#185FA5}
+  .metric.derived .metric-sub,.metric.diff-pos .metric-sub{color:#3B6D11}
+  .metric.diff-neg .metric-sub{color:#A32D2D}
+  .divider{height:0.5px;background:var(--color-border-tertiary,rgba(0,0,0,0.12));margin:12px 0}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th{text-align:left;font-weight:500;color:var(--color-text-secondary,#666);padding:6px 8px;border-bottom:0.5px solid var(--color-border-tertiary,rgba(0,0,0,0.15));font-size:12px;white-space:nowrap}
+  td{padding:7px 8px;border-bottom:0.5px solid var(--color-border-tertiary,rgba(0,0,0,0.1));vertical-align:middle}
+  tr:last-child td{border-bottom:none}
+  tr:hover td{background:var(--color-background-secondary,#f9f9f9)}
+  input[type="text"],input[type="number"],input[type="date"],select{border:0.5px solid var(--color-border-secondary,rgba(0,0,0,0.3));border-radius:6px;padding:5px 8px;font-size:13px;background:var(--color-background-primary,#fff);color:var(--color-text-primary,#1a1a1a);width:100%}
+  input:focus,select:focus{outline:none;border-color:#378ADD;box-shadow:0 0 0 2px rgba(55,138,221,.15)}
+  .btn{display:inline-flex;align-items:center;gap:5px;padding:7px 13px;border-radius:6px;font-size:13px;cursor:pointer;border:0.5px solid var(--color-border-secondary,rgba(0,0,0,0.3));background:var(--color-background-primary,#fff);color:var(--color-text-primary,#1a1a1a);transition:all .12s}
+  .btn:hover{background:var(--color-background-secondary,#f5f5f5)}
+  .btn.primary{background:#185FA5;color:#fff;border-color:#185FA5}
+  .btn.primary:hover{background:#0C447C}
+  .btn.sm{padding:4px 9px;font-size:12px}
+  .btn.icon-btn{padding:4px 7px;font-size:13px}
+  .badge{display:inline-block;padding:2px 7px;border-radius:4px;font-size:11px;font-weight:500}
+  .badge.green{background:#EAF3DE;color:#3B6D11}
+  .badge.amber{background:#FAEEDA;color:#854F0B}
+  .badge.gray{background:#F1EFE8;color:#5F5E5A}
+  .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:10px}
+  .form-group{display:flex;flex-direction:column;gap:4px}
+  .form-group label{font-size:12px;color:var(--color-text-secondary,#666);font-weight:500}
+  .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;z-index:100}
+  .modal{background:var(--color-background-primary,#fff);border-radius:12px;padding:1.5rem;width:500px;max-width:96vw}
+  .modal-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:1.25rem}
+  .modal-footer{display:flex;justify-content:flex-end;gap:8px;margin-top:1.25rem}
+  .toast{position:fixed;bottom:1.5rem;left:50%;transform:translateX(-50%);background:#27500A;color:#EAF3DE;padding:8px 20px;border-radius:8px;font-size:13px;z-index:200}
+  .empty-state{text-align:center;color:var(--color-text-secondary,#666);padding:1.5rem;font-size:13px}
+  .row-actions{display:flex;gap:5px}
+  .stock-inline{display:flex;align-items:center;gap:8px}
+  .stock-inline input{width:120px}
+  .pending-table-wrap{overflow-x:auto}
+  .day-tag{font-size:11px;padding:2px 6px;border-radius:4px;background:#F1EFE8;color:#5F5E5A;font-weight:500}
+  .day-tag.today{background:#E6F1FB;color:#185FA5}
+</style>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.44.0/tabler-icons.min.css"/>
+</head>
+
+<body>
+<div class="app" id="app"></div>
+<script>
+// 1. Core Default Memory Layout
+const DEFAULT_STATE = {
+  page: 'dashboard',
+  suppliers: ['A', 'B', 'C'],
+  buyers: ['X', 'Y', 'Z'],
+  purchases: [],
+  sales: [],
+  scrapStock: 0, isnrStock: 0,
+  editingScrap: false, editingIsnr: false,
+  scrapInput: '', isnrInput: '',
+  toast: null, modal: null, editRow: null,
+  newParty: { type: '', name: '' },
+  editParty: null,
+  addP: { party: '', confirmedQty: '', rate: '', suppliedQty: '', date: tod() },
+  addSa: { party: '', confirmedQty: '', rate: '', suppliedQty: '', date: tod() },
+};
+
+// 2. Fetch previously saved laptop data OR load defaults if empty
+const savedLocalData = localStorage.getItem('warehouse_pwa_data');
+const S = savedLocalData ? JSON.parse(savedLocalData) : DEFAULT_STATE;
+
+// 3. Keep UI fields clean on fresh app boots
+S.editingScrap = false;
+S.editingIsnr = false;
+S.toast = null;
+S.modal = null;
+S.editRow = null;
+S.editParty = null;
+
+// 4. Master Save Function to update your laptop's hard drive
+function saveData() {
+  localStorage.setItem('warehouse_pwa_data', JSON.stringify(S));
+};
+
+function tod(){return new Date().toISOString().slice(0,10)}
+function fmt(n){const v=+n;return isNaN(v)?'0':v.toLocaleString('en-IN',{maximumFractionDigits:2})}
+function pending(r){return Math.max(0,(+r.confirmedQty||0)-(+r.suppliedQty||0))}
+function isToday(d){return d===tod()}
+
+function toast(msg){S.toast=msg;render();setTimeout(()=>{S.toast=null;render()},2000)}
+function nav(p){S.page=p;render()}
+
+function addPurchase(){
+  const f=S.addP;
+  if(!f.party||!f.confirmedQty||!f.rate)return alert('Fill in supplier, qty and rate.');
+  S.purchases.unshift({id:Date.now(),party:f.party,confirmedQty:+f.confirmedQty,rate:+f.rate,suppliedQty:+f.suppliedQty||0,date:f.date||tod()});
+  S.addP={party:'',confirmedQty:'',rate:'',suppliedQty:'',date:tod()};
+  saveData();
+  toast('Purchase entry added.');
+}
+
+function addSale(){
+  const f=S.addSa;
+  if(!f.party||!f.confirmedQty||!f.rate)return alert('Fill in buyer, qty and rate.');
+  S.sales.unshift({id:Date.now(),party:f.party,confirmedQty:+f.confirmedQty,rate:+f.rate,suppliedQty:+f.suppliedQty||0,date:f.date||tod()});
+  S.addSa={party:'',confirmedQty:'',rate:'',suppliedQty:'',date:tod()};
+  saveData();
+  toast('Sale entry added.');
+}
+
+function openEdit(type,id){
+  const list=type==='purchase'?S.purchases:S.sales;
+  const row=list.find(r=>r.id===id);
+  if(!row)return;
+  S.editRow={type,...row};render();
+}
+
+function saveEdit(){
+  const e=S.editRow;
+  const list=e.type==='purchase'?S.purchases:S.sales;
+  const idx=list.findIndex(r=>r.id===e.id);
+  if(idx>-1)list[idx]={id:e.id,party:e.party,confirmedQty:+e.confirmedQty||0,rate:+e.rate||0,suppliedQty:+e.suppliedQty||0,date:e.date};
+  S.editRow=null;
+  saveData();
+  toast('Entry updated.');
+}
+
+function delRow(type,id){
+  if(type==='purchase')S.purchases=S.purchases.filter(r=>r.id!==id);
+  else S.sales=S.sales.filter(r=>r.id!==id);
+  saveData();
+  render();
+}
+
+function addParty(){
+  const n=S.newParty.name.trim();if(!n)return;
+  if(S.newParty.type==='supplier')S.suppliers.push(n);
+  else S.buyers.push(n);
+  S.newParty={type:'',name:''};S.modal=null;
+  saveData();
+  toast('Added successfully.');
+}
+
+function deleteParty(type,idx){
+  const list=type==='supplier'?S.suppliers:S.buyers;
+  const name=list[idx];
+  if(!confirm('Remove "'+name+'"? This won\'t delete existing orders.'))return;
+  list.splice(idx,1);
+  saveData();
+  render();
+}
+
+function startEditParty(type,idx){
+  const list=type==='supplier'?S.suppliers:S.buyers;
+  S.editParty={type,idx,name:list[idx]};render();
+}
+
+function saveEditParty(){
+  const n=S.editParty.name.trim();
+  if(!n)return;
+  const list=S.editParty.type==='supplier'?S.suppliers:S.buyers;
+  const old=list[S.editParty.idx];
+  list[S.editParty.idx]=n;
+  if(S.editParty.type==='supplier')S.purchases.forEach(r=>{if(r.party===old)r.party=n});
+  else S.sales.forEach(r=>{if(r.party===old)r.party=n});
+  S.editParty=null;
+  saveData();
+  toast('Party updated.');
+}
+
+function renderSettings(){
+  return`
+  <div class="page-title">Settings</div>
+  <div class="page-sub">Manage suppliers and buyers</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem">
+        <h3 style="margin:0">Suppliers</h3>
+        <button class="btn sm primary" onclick="S.modal='supplier';render()"><i class="ti ti-plus"></i> Add</button>
+      </div>
+      ${S.suppliers.length===0?'<div class="empty-state">No suppliers added yet.</div>':
+        S.suppliers.map((s,i)=>`
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:0.5px solid var(--color-border-tertiary,rgba(0,0,0,0.1))">
+          <span style="font-size:13px">${s}</span>
+          <div class="row-actions">
+            <button class="btn icon-btn" onclick="startEditParty('supplier',${i})" title="Rename"><i class="ti ti-edit"></i></button>
+            <button class="btn icon-btn" style="color:#A32D2D" onclick="deleteParty('supplier',${i})" title="Delete"><i class="ti ti-trash"></i></button>
+          </div>
+        </div>`).join('')}
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem">
+        <h3 style="margin:0">Buyers</h3>
+        <button class="btn sm primary" onclick="S.modal='buyer';render()"><i class="ti ti-plus"></i> Add</button>
+      </div>
+      ${S.buyers.length===0?'<div class="empty-state">No buyers added yet.</div>':
+        S.buyers.map((b,i)=>`
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:0.5px solid var(--color-border-tertiary,rgba(0,0,0,0.1))">
+          <span style="font-size:13px">${b}</span>
+          <div class="row-actions">
+            <button class="btn icon-btn" onclick="startEditParty('buyer',${i})" title="Rename"><i class="ti ti-edit"></i></button>
+            <button class="btn icon-btn" style="color:#A32D2D" onclick="deleteParty('buyer',${i})" title="Delete"><i class="ti ti-trash"></i></button>
+          </div>
+        </div>`).join('')}
+    </div>
+  </div>
+  ${S.editParty?`<div class="modal-overlay">
+    <div class="modal" style="width:360px">
+      <div class="modal-header">
+        <h3>Rename ${S.editParty.type==='supplier'?'Supplier':'Buyer'}</h3>
+        <button class="btn sm" onclick="S.editParty=null;render()"><i class="ti ti-x"></i></button>
+      </div>
+      <div class="form-group" style="margin-bottom:0"><label>Name</label>
+        <input type="text" value="${S.editParty.name}" oninput="S.editParty.name=this.value">
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="S.editParty=null;render()">Cancel</button>
+        <button class="btn primary" onclick="saveEditParty()"><i class="ti ti-check"></i> Save</button>
+      </div>
+    </div>
+  </div>`:''}`;
+  saveData();
+}
+
+// Dashboard calcs
+// Scrap Purchased = today's supplied only (daily reset); Pending = all pending across all days
+function scrapPurchasedToday(){return S.purchases.filter(r=>isToday(r.date)).reduce((a,r)=>a+(+r.suppliedQty||0),0)}
+function scrapPendingAll(){return S.purchases.reduce((a,r)=>a+pending(r),0)}
+// ISNR Sold = today's supplied only; Pending = all pending across all days
+function isnrSoldToday(){return S.sales.filter(r=>isToday(r.date)).reduce((a,r)=>a+(+r.suppliedQty||0),0)}
+function isnrPendingAll(){return S.sales.reduce((a,r)=>a+pending(r),0)}
+function isnrRealization(){return((+S.scrapStock||0)+scrapPurchasedToday()+scrapPendingAll())*0.8}
+function netDifference(){return isnrRealization()+(+S.isnrStock||0)-isnrSoldToday()-isnrPendingAll()}
+
+function stockEditor(type){
+  const editing=type==='scrap'?S.editingScrap:S.editingIsnr;
+  const val=type==='scrap'?S.scrapStock:S.isnrStock;
+  const inputVal=type==='scrap'?S.scrapInput:S.isnrInput;
+  const capType=type==='scrap'?'Scrap':'Isnr';
+  if(editing)return`<div class="stock-inline">
+    <input type="number" value="${inputVal}" oninput="S.${type}Input=this.value">
+    <button class="btn primary sm" onclick="S.${type}Stock=+(S.${type}Input)||0;S.editing${capType}=false;saveData();toast('Updated.')">Save</button>
+    <button class="btn sm" onclick="S.editing${capType}=false;render()">Cancel</button>
+  </div>`;
+  return`<div class="stock-inline">
+    <span style="font-size:18px;font-weight:500">${fmt(val)} kg</span>
+    <button class="btn sm" onclick="S.editing${capType}=true;S.${type}Input=S.${type}Stock;render()"><i class="ti ti-edit"></i></button>
+  </div>`;
+}
+
+function pendingPurchaseRows(){
+  const rows=S.purchases.filter(r=>pending(r)>0);
+  if(!rows.length)return`<div class="empty-state">All purchases fulfilled.</div>`;
+  return`<div class="pending-table-wrap"><table>
+    <thead><tr><th>Date</th><th>Supplier</th><th>Conf. Qty</th><th>Rate</th><th>Supplied</th><th>Pending</th></tr></thead>
+    <tbody>${rows.map(r=>`<tr>
+      <td><span class="day-tag ${isToday(r.date)?'today':''}">${r.date}</span></td>
+      <td>${r.party}</td><td>${fmt(r.confirmedQty)} kg</td>
+      <td>₹${fmt(r.rate)}</td><td>${fmt(r.suppliedQty)} kg</td>
+      <td><span class="badge amber">${fmt(pending(r))} kg</span></td>
+    </tr>`).join('')}</tbody>
+  </table></div>`;
+}
+
+function pendingSaleRows(){
+  const rows=S.sales.filter(r=>pending(r)>0);
+  if(!rows.length)return`<div class="empty-state">All sales fulfilled.</div>`;
+  return`<div class="pending-table-wrap"><table>
+    <thead><tr><th>Date</th><th>Buyer</th><th>Conf. Qty</th><th>Rate</th><th>Supplied</th><th>Pending</th></tr></thead>
+    <tbody>${rows.map(r=>`<tr>
+      <td><span class="day-tag ${isToday(r.date)?'today':''}">${r.date}</span></td>
+      <td>${r.party}</td><td>${fmt(r.confirmedQty)} kg</td>
+      <td>₹${fmt(r.rate)}</td><td>${fmt(r.suppliedQty)} kg</td>
+      <td><span class="badge amber">${fmt(pending(r))} kg</span></td>
+    </tr>`).join('')}</tbody>
+  </table></div>`;
+}
+
+function renderDashboard(){
+  const nd=netDifference();
+  const diffClass=nd>=0?'diff-pos':'diff-neg';
+  return`
+  <div class="page-title">Dashboard</div>
+  <div class="page-sub">Today: ${tod()}</div>
+  <div class="card">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:12px">
+      <div><div class="section-label" style="color:#854F0B">Scrap opening stock</div>${stockEditor('scrap')}</div>
+      <div><div class="section-label" style="color:#185FA5">ISNR opening stock</div>${stockEditor('isnr')}</div>
+    </div>
+    <div class="divider"></div>
+    <div class="section-label" style="color:#854F0B;margin-bottom:8px">Scrap — today's activity</div>
+    <div class="metric-row cols3">
+      <div class="metric scrap"><div class="metric-label">Scrap Opening</div><div class="metric-value">${fmt(S.scrapStock)} kg</div></div>
+      <div class="metric scrap"><div class="metric-label">Scrap Purchased</div><div class="metric-value">${fmt(scrapPurchasedToday())} kg</div><div class="metric-sub">supplied today</div></div>
+      <div class="metric scrap"><div class="metric-label">Scrap Pending</div><div class="metric-value">${fmt(scrapPendingAll())} kg</div><div class="metric-sub">all open orders</div></div>
+    </div>
+    <div class="divider"></div>
+    <div class="section-label" style="color:#185FA5;margin-bottom:8px">ISNR — today's activity</div>
+    <div class="metric-row cols3">
+      <div class="metric isnr"><div class="metric-label">ISNR Opening</div><div class="metric-value">${fmt(S.isnrStock)} kg</div></div>
+      <div class="metric isnr"><div class="metric-label">ISNR Sold</div><div class="metric-value">${fmt(isnrSoldToday())} kg</div><div class="metric-sub">supplied today</div></div>
+      <div class="metric isnr"><div class="metric-label">ISNR Pending</div><div class="metric-value">${fmt(isnrPendingAll())} kg</div><div class="metric-sub">all open orders</div></div>
+    </div>
+    <div class="divider"></div>
+    <div class="metric-row cols2">
+      <div class="metric derived">
+        <div class="metric-label">ISNR Realization</div>
+        <div class="metric-value">${fmt(isnrRealization())} kg</div>
+        <div class="metric-sub">(Scrap Opening + Purchased + Pending) × 0.8</div>
+      </div>
+      <div class="metric ${diffClass}">
+        <div class="metric-label">Net Difference</div>
+        <div class="metric-value">${fmt(nd)} kg</div>
+        <div class="metric-sub">Realization + ISNR Opening − Sold − Pending</div>
+      </div>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+    <div class="card">
+      <h3><i class="ti ti-truck" style="font-size:15px;vertical-align:-2px;margin-right:5px" aria-hidden="true"></i>Pending Purchases</h3>
+      ${pendingPurchaseRows()}
+    </div>
+    <div class="card">
+      <h3><i class="ti ti-shopping-cart" style="font-size:15px;vertical-align:-2px;margin-right:5px" aria-hidden="true"></i>Pending Sales</h3>
+      ${pendingSaleRows()}
+    </div>
+  </div>`;
+}
+
+function purchaseTableRows(){
+  return S.purchases.map(r=>`<tr>
+    <td><span class="day-tag ${isToday(r.date)?'today':''}">${r.date}</span></td>
+    <td>${r.party}</td>
+    <td>${fmt(r.confirmedQty)} kg</td>
+    <td>₹${fmt(r.rate)}</td>
+    <td>${fmt(r.suppliedQty)} kg</td>
+    <td>${pending(r)>0?`<span class="badge amber">${fmt(pending(r))} kg</span>`:'<span class="badge green">Done</span>'}</td>
+    <td><div class="row-actions">
+      <button class="btn icon-btn" onclick="openEdit('purchase',${r.id})" title="Edit"><i class="ti ti-edit"></i></button>
+      <button class="btn icon-btn" style="color:#A32D2D" onclick="delRow('purchase',${r.id})" title="Delete"><i class="ti ti-trash"></i></button>
+    </div></td>
+  </tr>`).join('');
+}
+
+function salesTableRows(){
+  return S.sales.map(r=>`<tr>
+    <td><span class="day-tag ${isToday(r.date)?'today':''}">${r.date}</span></td>
+    <td>${r.party}</td>
+    <td>${fmt(r.confirmedQty)} kg</td>
+    <td>₹${fmt(r.rate)}</td>
+    <td>${fmt(r.suppliedQty)} kg</td>
+    <td>${pending(r)>0?`<span class="badge amber">${fmt(pending(r))} kg</span>`:'<span class="badge green">Done</span>'}</td>
+    <td><div class="row-actions">
+      <button class="btn icon-btn" onclick="openEdit('sale',${r.id})" title="Edit"><i class="ti ti-edit"></i></button>
+      <button class="btn icon-btn" style="color:#A32D2D" onclick="delRow('sale',${r.id})" title="Delete"><i class="ti ti-trash"></i></button>
+    </div></td>
+  </tr>`).join('');
+}
+
+function renderPurchases(){
+  const f=S.addP;
+  return`
+  <div class="page-title">Purchases</div>
+  <div class="page-sub">Scrap purchase orders from suppliers</div>
+  <div class="card">
+    <h3>Add Purchase Entry</h3>
+    <div class="form-grid">
+      <div class="form-group"><label>Supplier</label>
+        <select onchange="S.addP.party=this.value">
+          <option value="">Select supplier</option>
+          ${S.suppliers.map(s=>`<option ${f.party===s?'selected':''}>${s}</option>`).join('')}
+        </select></div>
+      <div class="form-group"><label>Date</label><input type="date" value="${f.date}" onchange="S.addP.date=this.value"></div>
+      <div class="form-group"><label>Confirmed Qty (kg)</label><input type="number" placeholder="e.g. 500" value="${f.confirmedQty}" oninput="S.addP.confirmedQty=this.value"></div>
+      <div class="form-group"><label>Rate (₹/kg)</label><input type="number" placeholder="e.g. 180" value="${f.rate}" oninput="S.addP.rate=this.value"></div>
+      <div class="form-group"><label>Supplied Qty (kg)</label><input type="number" placeholder="0" value="${f.suppliedQty}" oninput="S.addP.suppliedQty=this.value"></div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn primary" onclick="addPurchase()"><i class="ti ti-plus"></i> Add Entry</button>
+      <button class="btn" onclick="S.modal='supplier';render()"><i class="ti ti-user-plus"></i> Add Supplier</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>All Purchase Records</h3>
+    ${S.purchases.length===0?'<div class="empty-state">No purchases yet.</div>':`
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Date</th><th>Supplier</th><th>Conf. Qty</th><th>Rate</th><th>Supplied</th><th>Pending</th><th>Actions</th></tr></thead>
+      <tbody>${purchaseTableRows()}</tbody>
+    </table></div>`}
+  </div>`;
+}
+
+function renderSales(){
+  const f=S.addSa;
+  return`
+  <div class="page-title">Sales</div>
+  <div class="page-sub">ISNR sale orders to buyers</div>
+  <div class="card">
+    <h3>Add Sale Entry</h3>
+    <div class="form-grid">
+      <div class="form-group"><label>Buyer</label>
+        <select onchange="S.addSa.party=this.value">
+          <option value="">Select buyer</option>
+          ${S.buyers.map(b=>`<option ${f.party===b?'selected':''}>${b}</option>`).join('')}
+        </select></div>
+      <div class="form-group"><label>Date</label><input type="date" value="${f.date}" onchange="S.addSa.date=this.value"></div>
+      <div class="form-group"><label>Confirmed Qty (kg)</label><input type="number" placeholder="e.g. 200" value="${f.confirmedQty}" oninput="S.addSa.confirmedQty=this.value"></div>
+      <div class="form-group"><label>Rate (₹/kg)</label><input type="number" placeholder="e.g. 220" value="${f.rate}" oninput="S.addSa.rate=this.value"></div>
+      <div class="form-group"><label>Supplied Qty (kg)</label><input type="number" placeholder="0" value="${f.suppliedQty}" oninput="S.addSa.suppliedQty=this.value"></div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn primary" onclick="addSale()"><i class="ti ti-plus"></i> Add Entry</button>
+      <button class="btn" onclick="S.modal='buyer';render()"><i class="ti ti-user-plus"></i> Add Buyer</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>All Sale Records</h3>
+    ${S.sales.length===0?'<div class="empty-state">No sales yet.</div>':`
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Date</th><th>Buyer</th><th>Conf. Qty</th><th>Rate</th><th>Supplied</th><th>Pending</th><th>Actions</th></tr></thead>
+      <tbody>${salesTableRows()}</tbody>
+    </table></div>`}
+  </div>`;
+}
+
+function renderEditModal(){
+  const e=S.editRow;
+  const parties=e.type==='purchase'?S.suppliers:S.buyers;
+  const label=e.type==='purchase'?'Supplier':'Buyer';
+  return`<div class="modal-overlay">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Edit ${e.type==='purchase'?'Purchase':'Sale'} Entry</h3>
+        <button class="btn sm" onclick="S.editRow=null;render()"><i class="ti ti-x"></i></button>
+      </div>
+      <div class="form-grid">
+        <div class="form-group"><label>${label}</label>
+          <select onchange="S.editRow.party=this.value">
+            ${parties.map(p=>`<option ${e.party===p?'selected':''}>${p}</option>`).join('')}
+          </select></div>
+        <div class="form-group"><label>Date</label><input type="date" value="${e.date}" onchange="S.editRow.date=this.value"></div>
+        <div class="form-group"><label>Confirmed Qty (kg)</label><input type="number" value="${e.confirmedQty}" oninput="S.editRow.confirmedQty=this.value"></div>
+        <div class="form-group"><label>Rate (₹/kg)</label><input type="number" value="${e.rate}" oninput="S.editRow.rate=this.value"></div>
+        <div class="form-group"><label>Supplied Qty (kg)</label><input type="number" value="${e.suppliedQty}" oninput="S.editRow.suppliedQty=this.value"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="S.editRow=null;render()">Cancel</button>
+        <button class="btn primary" onclick="saveEdit()"><i class="ti ti-check"></i> Save Changes</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderAddPartyModal(type){
+  return`<div class="modal-overlay">
+    <div class="modal" style="width:360px">
+      <div class="modal-header">
+        <h3>Add ${type==='supplier'?'Supplier':'Buyer'}</h3>
+        <button class="btn sm" onclick="S.modal=null;render()"><i class="ti ti-x"></i></button>
+      </div>
+      <div class="form-group"><label>Name</label><input type="text" placeholder="Enter name" oninput="S.newParty.name=this.value;S.newParty.type='${type}'"></div>
+      <div class="modal-footer">
+        <button class="btn" onclick="S.modal=null;render()">Cancel</button>
+        <button class="btn primary" onclick="addParty()">Add</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function render(){
+  const navItems=[
+    {id:'dashboard',icon:'ti-layout-dashboard',label:'Dashboard'},
+    {id:'purchases',icon:'ti-truck',label:'Purchases (Scrap)'},
+    {id:'sales',icon:'ti-shopping-cart',label:'Sales (ISNR)'},
+    {id:'settings',icon:'ti-settings',label:'Settings'},
+  ];
+  const pages={dashboard:renderDashboard,purchases:renderPurchases,sales:renderSales,settings:renderSettings};
+  document.getElementById('app').innerHTML=`
+    <div class="sidebar">
+      <div class="sidebar-brand"><i class="ti ti-building-warehouse" aria-hidden="true"></i>Warehouse</div>
+      ${navItems.map(n=>`<div class="nav-item ${S.page===n.id?'active':''}" onclick="nav('${n.id}')"><i class="ti ${n.icon}" aria-hidden="true"></i>${n.label}</div>`).join('')}
+    </div>
+    <div class="main">
+      ${(pages[S.page]||renderDashboard)()}
+    </div>
+    ${S.editRow?renderEditModal():''}
+    ${S.modal==='supplier'?renderAddPartyModal('supplier'):''}
+    ${S.modal==='buyer'?renderAddPartyModal('buyer'):''}
+    ${S.toast?`<div class="toast">${S.toast}</div>`:''}`;
+}
+
+render();
+</script>
+</body>
+</html>
