@@ -97,6 +97,8 @@
 
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.44.0/tabler-icons.min.css"/>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore-compat.js"></script>
 </head>
 
 <body>
@@ -148,7 +150,70 @@ S.purchases.forEach(r=>{ if(r.realizationPct===undefined) r.realizationPct = 80;
 // 4. Master Save Function to update your laptop's hard drive
 function saveData() {
   localStorage.setItem('warehouse_pwa_data', JSON.stringify(S));
+  pushToFirestore();
 };
+
+// 5. Multi-device sync via Firestore — the fields below are the shared "business data";
+// everything else in S (which page you're on, form drafts, open modals) stays local-only
+// so a sync from another device never wipes out something you're mid-typing.
+const firebaseConfig = {
+  apiKey: "AIzaSyBSfdxJDeZzyhHtZ3PsfIkds8kEvB__eG8",
+  authDomain: "erc-tracker-b3ba7.firebaseapp.com",
+  databaseURL: "https://erc-tracker-b3ba7-default-rtdb.firebaseio.com",
+  projectId: "erc-tracker-b3ba7",
+  storageBucket: "erc-tracker-b3ba7.firebasestorage.app",
+  messagingSenderId: "627688056835",
+  appId: "1:627688056835:web:e5dc48d76397dc8ea80636"
+};
+const SYNC_FIELDS=['suppliers','buyers','purchases','sales','isnrPurchases','scrapStock','isnrStock'];
+let docRef=null, syncReady=false, pendingPush=false;
+
+function getSyncPayload(){
+  const payload={};
+  SYNC_FIELDS.forEach(k=>payload[k]=S[k]);
+  return payload;
+}
+
+function applyRemoteData(data){
+  SYNC_FIELDS.forEach(k=>{ if(data[k]!==undefined) S[k]=data[k]; });
+  localStorage.setItem('warehouse_pwa_data', JSON.stringify(S));
+  render();
+}
+
+function pushToFirestore(){
+  if(!docRef)return;
+  if(!syncReady){ pendingPush=true; return; } // queue it — we'll flush this once the first sync round-trip lands
+  pendingPush=false;
+  docRef.set(getSyncPayload()).catch(err=>console.error('Firestore write failed:',err));
+}
+
+try{
+  firebase.initializeApp(firebaseConfig);
+  const db=firebase.firestore();
+  db.enablePersistence({synchronizeTabs:true}).catch(err=>console.warn('Offline persistence unavailable:',err.code));
+  docRef=db.collection('warehouse').doc('shared');
+  let firstSnapshot=true;
+  docRef.onSnapshot(snap=>{
+    syncReady=true;
+    const wasFirst=firstSnapshot;
+    firstSnapshot=false;
+    if(snap.metadata.hasPendingWrites)return; // this is the echo of our own not-yet-confirmed write — ignore
+    if(pendingPush){
+      pushToFirestore(); // something changed locally before we finished connecting — push that up rather than pulling remote over it
+      return;
+    }
+    if(snap.exists){
+      applyRemoteData(snap.data());
+    }else if(wasFirst){
+      pushToFirestore(); // nothing shared yet — seed Firestore with what's on this device
+    }
+  },err=>{
+    console.error('Firestore sync error:',err);
+    toast('Sync unavailable — working offline.');
+  });
+}catch(err){
+  console.error('Firebase init failed:',err);
+}
 
 function tod(){return new Date().toISOString().slice(0,10)}
 function fmt(n){const v=+n;return isNaN(v)?'0':v.toLocaleString('en-IN',{maximumFractionDigits:2})}
