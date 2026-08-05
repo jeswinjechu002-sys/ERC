@@ -96,6 +96,7 @@
 </style>
 
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.44.0/tabler-icons.min.css"/>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 </head>
 
 <body>
@@ -108,14 +109,16 @@ const DEFAULT_STATE = {
   buyers: ['X', 'Y', 'Z'],
   purchases: [],
   sales: [],
+  isnrPurchases: [],
   scrapStock: 0, isnrStock: 0,
   editingScrap: false, editingIsnr: false,
   scrapInput: '', isnrInput: '',
   toast: null, modal: null, editRow: null,
   newParty: { type: '', name: '' },
   editParty: null,
-  addP: { party: '', confirmedQty: '', rate: '', suppliedQty: '', date: tod() },
+  addP: { party: '', confirmedQty: '', rate: '', suppliedQty: '', date: tod(), realizationPct: 80 },
   addSa: { party: '', confirmedQty: '', rate: '', suppliedQty: '', date: tod() },
+  addIP: { party: '', confirmedQty: '', rate: '', suppliedQty: '', date: tod() },
 };
 
 // 2. Fetch previously saved laptop data OR load defaults if empty
@@ -129,6 +132,18 @@ S.toast = null;
 S.modal = null;
 S.editRow = null;
 S.editParty = null;
+
+// 3b. Backfill fields introduced after this data was first saved (defensive: older saves
+// may be missing whole objects, not just individual keys, depending on which version wrote them)
+if(!S.isnrPurchases) S.isnrPurchases = [];
+if(!S.addIP) S.addIP = { party: '', confirmedQty: '', rate: '', suppliedQty: '', date: tod() };
+if(!S.addP) S.addP = { party: '', confirmedQty: '', rate: '', suppliedQty: '', date: tod(), realizationPct: 80 };
+if(!S.addP.realizationPct) S.addP.realizationPct = 80;
+if(!S.purchases) S.purchases = [];
+if(!S.sales) S.sales = [];
+if(!S.suppliers) S.suppliers = [];
+if(!S.buyers) S.buyers = [];
+S.purchases.forEach(r=>{ if(r.realizationPct===undefined) r.realizationPct = 80; });
 
 // 4. Master Save Function to update your laptop's hard drive
 function saveData() {
@@ -146,8 +161,8 @@ function nav(p){S.page=p;render()}
 function addPurchase(){
   const f=S.addP;
   if(!f.party||!f.confirmedQty||!f.rate)return alert('Fill in supplier, qty and rate.');
-  S.purchases.unshift({id:Date.now(),party:f.party,confirmedQty:+f.confirmedQty,rate:+f.rate,suppliedQty:+f.suppliedQty||0,date:f.date||tod()});
-  S.addP={party:'',confirmedQty:'',rate:'',suppliedQty:'',date:tod()};
+  S.purchases.unshift({id:Date.now(),party:f.party,confirmedQty:+f.confirmedQty,rate:+f.rate,suppliedQty:+f.suppliedQty||0,date:f.date||tod(),realizationPct:+f.realizationPct||80});
+  S.addP={party:'',confirmedQty:'',rate:'',suppliedQty:'',date:tod(),realizationPct:80};
   saveData();
   toast('Purchase entry added.');
 }
@@ -161,8 +176,23 @@ function addSale(){
   toast('Sale entry added.');
 }
 
+function addIsnrPurchase(){
+  const f=S.addIP;
+  if(!f.party||!f.confirmedQty||!f.rate)return alert('Fill in supplier, qty and rate.');
+  S.isnrPurchases.unshift({id:Date.now(),party:f.party,confirmedQty:+f.confirmedQty,rate:+f.rate,suppliedQty:+f.suppliedQty||0,date:f.date||tod()});
+  S.addIP={party:'',confirmedQty:'',rate:'',suppliedQty:'',date:tod()};
+  saveData();
+  toast('ISNR purchase entry added.');
+}
+
+function listFor(type){
+  if(type==='purchase')return S.purchases;
+  if(type==='isnrPurchase')return S.isnrPurchases;
+  return S.sales;
+}
+
 function openEdit(type,id){
-  const list=type==='purchase'?S.purchases:S.sales;
+  const list=listFor(type);
   const row=list.find(r=>r.id===id);
   if(!row)return;
   S.editRow={type,...row};render();
@@ -170,9 +200,13 @@ function openEdit(type,id){
 
 function saveEdit(){
   const e=S.editRow;
-  const list=e.type==='purchase'?S.purchases:S.sales;
+  const list=listFor(e.type);
   const idx=list.findIndex(r=>r.id===e.id);
-  if(idx>-1)list[idx]={id:e.id,party:e.party,confirmedQty:+e.confirmedQty||0,rate:+e.rate||0,suppliedQty:+e.suppliedQty||0,date:e.date};
+  if(idx>-1){
+    const updated={id:e.id,party:e.party,confirmedQty:+e.confirmedQty||0,rate:+e.rate||0,suppliedQty:+e.suppliedQty||0,date:e.date};
+    if(e.type==='purchase')updated.realizationPct=+e.realizationPct||80;
+    list[idx]=updated;
+  }
   S.editRow=null;
   saveData();
   toast('Entry updated.');
@@ -180,9 +214,26 @@ function saveEdit(){
 
 function delRow(type,id){
   if(type==='purchase')S.purchases=S.purchases.filter(r=>r.id!==id);
+  else if(type==='isnrPurchase')S.isnrPurchases=S.isnrPurchases.filter(r=>r.id!==id);
   else S.sales=S.sales.filter(r=>r.id!==id);
   saveData();
   render();
+}
+
+function exportToExcel(type){
+  const list=listFor(type);
+  const label=type==='purchase'?'Purchases (Scrap)':type==='isnrPurchase'?'Purchases (ISNR)':'Sales (ISNR)';
+  const partyLabel=type==='sale'?'Buyer':'Supplier';
+  if(!list.length)return alert('No records to export yet.');
+  const rows=list.map(r=>{
+    const row={Date:r.date,[partyLabel]:r.party,'Confirmed Qty (kg)':+r.confirmedQty||0,'Rate (₹/kg)':+r.rate||0,'Supplied Qty (kg)':+r.suppliedQty||0,'Pending (kg)':pending(r),Status:pending(r)>0?'Pending':'Done'};
+    if(type==='purchase')row['Realization %']=r.realizationPct||80;
+    return row;
+  });
+  const ws=XLSX.utils.json_to_sheet(rows);
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,label.slice(0,31));
+  XLSX.writeFile(wb,`${label.replace(/\s+/g,'_')}_${tod()}.xlsx`);
 }
 
 function addParty(){
@@ -282,8 +333,24 @@ function scrapPendingAll(){return S.purchases.reduce((a,r)=>a+pending(r),0)}
 // ISNR Sold = today's supplied only; Pending = all pending across all days
 function isnrSoldToday(){return S.sales.filter(r=>isToday(r.date)).reduce((a,r)=>a+(+r.suppliedQty||0),0)}
 function isnrPendingAll(){return S.sales.reduce((a,r)=>a+pending(r),0)}
-function isnrRealization(){return((+S.scrapStock||0)+scrapPurchasedToday()+scrapPendingAll())*0.8}
-function netDifference(){return isnrRealization()+(+S.isnrStock||0)-isnrSoldToday()-isnrPendingAll()}
+// ISNR Purchased (direct, not from scrap) = today's supplied only; Pending = all pending across all days
+function isnrPurchasedToday(){return S.isnrPurchases.filter(r=>isToday(r.date)).reduce((a,r)=>a+(+r.suppliedQty||0),0)}
+function isnrPurchasePendingAll(){return S.isnrPurchases.reduce((a,r)=>a+pending(r),0)}
+// Opening scrap stock isn't tied to any single order, so it has no per-order realization %.
+// It falls back to this default (still shown/used only for the opening-stock portion below).
+const OPENING_STOCK_REALIZATION_PCT=80;
+// Realization is now computed per purchase order using each order's own % (default 80 if unset),
+// instead of one fixed 80% applied to the whole scrap total.
+function isnrRealization(){
+  const fromOpening=(+S.scrapStock||0)*(OPENING_STOCK_REALIZATION_PCT/100);
+  const fromOrders=S.purchases.reduce((a,r)=>{
+    const pct=(+r.realizationPct||80)/100;
+    const qty=isToday(r.date)?(+r.suppliedQty||0):0;
+    return a+(qty+pending(r))*pct;
+  },0);
+  return fromOpening+fromOrders;
+}
+function netDifference(){return isnrRealization()+(+S.isnrStock||0)+isnrPurchasedToday()+isnrPurchasePendingAll()-isnrSoldToday()-isnrPendingAll()}
 
 function stockEditor(type){
   const editing=type==='scrap'?S.editingScrap:S.editingIsnr;
@@ -348,6 +415,12 @@ function renderDashboard(){
       <div class="metric scrap"><div class="metric-label">Scrap Pending</div><div class="metric-value">${fmt(scrapPendingAll())} kg</div><div class="metric-sub">all open orders</div></div>
     </div>
     <div class="divider"></div>
+    <div class="section-label" style="color:#854F0B;margin-bottom:8px">ISNR Purchases — today's activity</div>
+    <div class="metric-row cols2">
+      <div class="metric scrap"><div class="metric-label">ISNR Purchased</div><div class="metric-value">${fmt(isnrPurchasedToday())} kg</div><div class="metric-sub">supplied today</div></div>
+      <div class="metric scrap"><div class="metric-label">ISNR Purchase Pending</div><div class="metric-value">${fmt(isnrPurchasePendingAll())} kg</div><div class="metric-sub">all open orders</div></div>
+    </div>
+    <div class="divider"></div>
     <div class="section-label" style="color:#185FA5;margin-bottom:8px">ISNR — today's activity</div>
     <div class="metric-row cols3">
       <div class="metric isnr"><div class="metric-label">ISNR Opening</div><div class="metric-value">${fmt(S.isnrStock)} kg</div></div>
@@ -359,12 +432,12 @@ function renderDashboard(){
       <div class="metric derived">
         <div class="metric-label">ISNR Realization</div>
         <div class="metric-value">${fmt(isnrRealization())} kg</div>
-        <div class="metric-sub">(Scrap Opening + Purchased + Pending) × 0.8</div>
+        <div class="metric-sub">Scrap Opening × 80% + Σ(each order's supplied/pending qty × its own realization %)</div>
       </div>
       <div class="metric ${diffClass}">
         <div class="metric-label">Net Difference</div>
         <div class="metric-value">${fmt(nd)} kg</div>
-        <div class="metric-sub">Realization + ISNR Opening − Sold − Pending</div>
+        <div class="metric-sub">Realization + ISNR Opening + Purchased + Purchase Pending − Sold − Pending</div>
       </div>
     </div>
   </div>
@@ -388,10 +461,26 @@ function purchaseTableRows(){
     <td>${fmt(r.confirmedQty)} kg</td>
     <td>₹${fmt(r.rate)}</td>
     <td>${fmt(r.suppliedQty)} kg</td>
+    <td>${r.realizationPct||80}%</td>
     <td>${pending(r)>0?`<span class="badge amber">${fmt(pending(r))} kg</span>`:'<span class="badge green">Done</span>'}</td>
     <td><div class="row-actions">
       <button class="btn icon-btn" onclick="openEdit('purchase',${r.id})" title="Edit"><i class="ti ti-edit"></i></button>
       <button class="btn icon-btn" style="color:#A32D2D" onclick="delRow('purchase',${r.id})" title="Delete"><i class="ti ti-trash"></i></button>
+    </div></td>
+  </tr>`).join('');
+}
+
+function isnrPurchaseTableRows(){
+  return S.isnrPurchases.map(r=>`<tr>
+    <td><span class="day-tag ${isToday(r.date)?'today':''}">${r.date}</span></td>
+    <td>${r.party}</td>
+    <td>${fmt(r.confirmedQty)} kg</td>
+    <td>₹${fmt(r.rate)}</td>
+    <td>${fmt(r.suppliedQty)} kg</td>
+    <td>${pending(r)>0?`<span class="badge amber">${fmt(pending(r))} kg</span>`:'<span class="badge green">Done</span>'}</td>
+    <td><div class="row-actions">
+      <button class="btn icon-btn" onclick="openEdit('isnrPurchase',${r.id})" title="Edit"><i class="ti ti-edit"></i></button>
+      <button class="btn icon-btn" style="color:#A32D2D" onclick="delRow('isnrPurchase',${r.id})" title="Delete"><i class="ti ti-trash"></i></button>
     </div></td>
   </tr>`).join('');
 }
@@ -428,6 +517,7 @@ function renderPurchases(){
       <div class="form-group"><label>Confirmed Qty (kg)</label><input type="number" placeholder="e.g. 500" value="${f.confirmedQty}" oninput="S.addP.confirmedQty=this.value"></div>
       <div class="form-group"><label>Rate (₹/kg)</label><input type="number" placeholder="e.g. 180" value="${f.rate}" oninput="S.addP.rate=this.value"></div>
       <div class="form-group"><label>Supplied Qty (kg)</label><input type="number" placeholder="0" value="${f.suppliedQty}" oninput="S.addP.suppliedQty=this.value"></div>
+      <div class="form-group"><label>Realization %</label><input type="number" placeholder="e.g. 80" value="${f.realizationPct}" oninput="S.addP.realizationPct=this.value"></div>
     </div>
     <div style="display:flex;gap:8px">
       <button class="btn primary" onclick="addPurchase()"><i class="ti ti-plus"></i> Add Entry</button>
@@ -435,11 +525,50 @@ function renderPurchases(){
     </div>
   </div>
   <div class="card">
-    <h3>All Purchase Records</h3>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem">
+      <h3 style="margin:0">All Purchase Records</h3>
+      <button class="btn sm" onclick="exportToExcel('purchase')"><i class="ti ti-file-spreadsheet"></i> Export to Excel</button>
+    </div>
     ${S.purchases.length===0?'<div class="empty-state">No purchases yet.</div>':`
     <div style="overflow-x:auto"><table>
-      <thead><tr><th>Date</th><th>Supplier</th><th>Conf. Qty</th><th>Rate</th><th>Supplied</th><th>Pending</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Date</th><th>Supplier</th><th>Conf. Qty</th><th>Rate</th><th>Supplied</th><th>Realization %</th><th>Pending</th><th>Actions</th></tr></thead>
       <tbody>${purchaseTableRows()}</tbody>
+    </table></div>`}
+  </div>`;
+}
+
+function renderIsnrPurchases(){
+  const f=S.addIP;
+  return`
+  <div class="page-title">Purchases (ISNR)</div>
+  <div class="page-sub">ISNR purchase orders from suppliers</div>
+  <div class="card">
+    <h3>Add ISNR Purchase Entry</h3>
+    <div class="form-grid">
+      <div class="form-group"><label>Supplier</label>
+        <select onchange="S.addIP.party=this.value">
+          <option value="">Select supplier</option>
+          ${S.suppliers.map(s=>`<option ${f.party===s?'selected':''}>${s}</option>`).join('')}
+        </select></div>
+      <div class="form-group"><label>Date</label><input type="date" value="${f.date}" onchange="S.addIP.date=this.value"></div>
+      <div class="form-group"><label>Confirmed Qty (kg)</label><input type="number" placeholder="e.g. 300" value="${f.confirmedQty}" oninput="S.addIP.confirmedQty=this.value"></div>
+      <div class="form-group"><label>Rate (₹/kg)</label><input type="number" placeholder="e.g. 210" value="${f.rate}" oninput="S.addIP.rate=this.value"></div>
+      <div class="form-group"><label>Supplied Qty (kg)</label><input type="number" placeholder="0" value="${f.suppliedQty}" oninput="S.addIP.suppliedQty=this.value"></div>
+    </div>
+    <div style="display:flex;gap:8px">
+      <button class="btn primary" onclick="addIsnrPurchase()"><i class="ti ti-plus"></i> Add Entry</button>
+      <button class="btn" onclick="S.modal='supplier';render()"><i class="ti ti-user-plus"></i> Add Supplier</button>
+    </div>
+  </div>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem">
+      <h3 style="margin:0">All ISNR Purchase Records</h3>
+      <button class="btn sm" onclick="exportToExcel('isnrPurchase')"><i class="ti ti-file-spreadsheet"></i> Export to Excel</button>
+    </div>
+    ${S.isnrPurchases.length===0?'<div class="empty-state">No ISNR purchases yet.</div>':`
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Date</th><th>Supplier</th><th>Conf. Qty</th><th>Rate</th><th>Supplied</th><th>Pending</th><th>Actions</th></tr></thead>
+      <tbody>${isnrPurchaseTableRows()}</tbody>
     </table></div>`}
   </div>`;
 }
@@ -468,7 +597,10 @@ function renderSales(){
     </div>
   </div>
   <div class="card">
-    <h3>All Sale Records</h3>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem">
+      <h3 style="margin:0">All Sale Records</h3>
+      <button class="btn sm" onclick="exportToExcel('sale')"><i class="ti ti-file-spreadsheet"></i> Export to Excel</button>
+    </div>
     ${S.sales.length===0?'<div class="empty-state">No sales yet.</div>':`
     <div style="overflow-x:auto"><table>
       <thead><tr><th>Date</th><th>Buyer</th><th>Conf. Qty</th><th>Rate</th><th>Supplied</th><th>Pending</th><th>Actions</th></tr></thead>
@@ -479,12 +611,13 @@ function renderSales(){
 
 function renderEditModal(){
   const e=S.editRow;
-  const parties=e.type==='purchase'?S.suppliers:S.buyers;
-  const label=e.type==='purchase'?'Supplier':'Buyer';
+  const parties=e.type==='sale'?S.buyers:S.suppliers;
+  const label=e.type==='sale'?'Buyer':'Supplier';
+  const typeLabel=e.type==='purchase'?'Purchase':e.type==='isnrPurchase'?'ISNR Purchase':'Sale';
   return`<div class="modal-overlay">
     <div class="modal">
       <div class="modal-header">
-        <h3>Edit ${e.type==='purchase'?'Purchase':'Sale'} Entry</h3>
+        <h3>Edit ${typeLabel} Entry</h3>
         <button class="btn sm" onclick="S.editRow=null;render()"><i class="ti ti-x"></i></button>
       </div>
       <div class="form-grid">
@@ -496,6 +629,7 @@ function renderEditModal(){
         <div class="form-group"><label>Confirmed Qty (kg)</label><input type="number" value="${e.confirmedQty}" oninput="S.editRow.confirmedQty=this.value"></div>
         <div class="form-group"><label>Rate (₹/kg)</label><input type="number" value="${e.rate}" oninput="S.editRow.rate=this.value"></div>
         <div class="form-group"><label>Supplied Qty (kg)</label><input type="number" value="${e.suppliedQty}" oninput="S.editRow.suppliedQty=this.value"></div>
+        ${e.type==='purchase'?`<div class="form-group"><label>Realization %</label><input type="number" value="${e.realizationPct||80}" oninput="S.editRow.realizationPct=this.value"></div>`:''}
       </div>
       <div class="modal-footer">
         <button class="btn" onclick="S.editRow=null;render()">Cancel</button>
@@ -525,10 +659,11 @@ function render(){
   const navItems=[
     {id:'dashboard',icon:'ti-layout-dashboard',label:'Dashboard'},
     {id:'purchases',icon:'ti-truck',label:'Purchases (Scrap)'},
+    {id:'isnrPurchases',icon:'ti-package-import',label:'Purchases (ISNR)'},
     {id:'sales',icon:'ti-shopping-cart',label:'Sales (ISNR)'},
     {id:'settings',icon:'ti-settings',label:'Settings'},
   ];
-  const pages={dashboard:renderDashboard,purchases:renderPurchases,sales:renderSales,settings:renderSettings};
+  const pages={dashboard:renderDashboard,purchases:renderPurchases,isnrPurchases:renderIsnrPurchases,sales:renderSales,settings:renderSettings};
   document.getElementById('app').innerHTML=`
     <div class="sidebar">
       <div class="sidebar-brand"><i class="ti ti-building-warehouse" aria-hidden="true"></i>Warehouse</div>
